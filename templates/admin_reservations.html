@@ -1,0 +1,20 @@
+<!--admin_reservation.html-->
+{% extends "base.html" %}
+{% block title %}Active Reservations{% endblock %}
+{% block content %}
+<h2>Active Reservations</h2>
+<table class="table table-striped">
+  <thead><tr><th>User</th><th>Lot</th><th>Spot ID</th><th>In Time</th><th>Status</th></tr></thead>
+  <tbody>
+    {% for r in res %}
+    <tr>
+      <td>{{ r.user }}</td>
+      <td>{{ r.lot }}</td>
+      <td>{{ r.spot_id }}</td>
+      <td>{{ r.parking_in_time }}</td>
+      <td>{{ r.status }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endblock %}

@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% block title %}View Bookings{% endblock %}
+{% block content %}
+<div class="container mt-4">
+  <h2 class="mb-4">All Reservations</h2>
+
+  <form method="get" class="mb-4 row g-3">
+    <div class="col-md-4">
+      <input type="text" class="form-control" name="user" placeholder="Search by User Name" value="{{ request.args.get('user', '') }}">
+    </div>
+    <div class="col-md-4">
+      <select name="status" class="form-select">
+        <option value="">All Status</option>
+        <option value="Active" {% if request.args.get('status') == 'Active' %}selected{% endif %}>Active</option>
+        <option value="Released" {% if request.args.get('status') == 'Released' %}selected{% endif %}>Released</option>
+      </select>
+    </div>
+    <div class="col-md-4">
+      <button class="btn btn-outline-secondary w-100">Filter</button>
+    </div>
+  </form>
+
+  <table class="table table-bordered table-striped align-middle">
+    <thead class="table-dark">
+      <tr>
+        <th>ID</th>
+        <th>User</th>
+        <th>Lot</th>
+        <th>Spot ID</th>
+        <th>In Time</th>
+        <th>Out Time</th>
+        <th>Status</th>
+        <th>Cost (₹)</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for b in bookings %}
+      <tr>
+        <td>{{ b.id }}</td>
+        <td>{{ b.user }}</td>
+        <td>{{ b.lot }}</td>
+        <td>{{ b.spot_id }}</td>
+        <td>{{ b.parking_in_time or '—' }}</td>
+        <td>{{ b.parking_out_time or '—' }}</td>
+        <td>
+          {% if b.parking_out_time %}
+            <span class="badge bg-success">Released</span>
+          {% else %}
+            <span class="badge bg-warning text-dark">Active</span>
+          {% endif %}
+        </td>
+        <td>{{ b.total_cost or '—' }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}
