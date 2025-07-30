@@ -1,0 +1,65 @@
+<!--view_users.html-->
+{% extends "base.html" %}
+{% block title %}All Bookings · ParkingPro{% endblock %}
+{% block content %}
+<div class="dashboard-header mb-4">
+  <h3><i class="bi bi-table"></i> All Bookings</h3>
+</div>
+<form method="get" class="row g-3 mb-3">
+  <div class="col-md-3"><input type="text" name="user" class="form-control" placeholder="Filter by User" value="{{ request.args.get('user', '') }}"></div>
+  <div class="col-md-3"><input type="text" name="car" class="form-control" placeholder="Car Number" value="{{ request.args.get('car', '') }}"></div>
+  <div class="col-md-3">
+    <select name="status" class="form-select">
+      <option value="">All Status</option>
+      <option value="Reserved" {% if request.args.get('status') == 'Reserved' %}selected{% endif %}>Reserved</option>
+      <option value="Entered" {% if request.args.get('status') == 'Entered' %}selected{% endif %}>Entered</option>
+      <option value="Exited" {% if request.args.get('status') == 'Exited' %}selected{% endif %}>Exited</option>
+      <option value="Cancelled" {% if request.args.get('status') == 'Cancelled' %}selected{% endif %}>Cancelled</option>
+    </select>
+  </div>
+  <div class="col-md-2"><button class="btn btn-outline-secondary w-100">Filter</button></div>
+</form>
+<table class="table table-bordered table-striped align-middle shadow-sm">
+  <thead class="table-dark">
+    <tr><th>ID</th><th>User</th><th>Car</th><th>Lot</th><th>Spot</th>
+    <th>Reserved At</th><th>Entered At</th><th>Exited At</th>
+    <th>Status</th><th>Cost (₹)</th><th>Action</th>
+    </tr>
+  </thead>
+  <tbody>
+  {% for b in reservations %}
+    <tr>
+      <td>{{ b.id }}</td>
+      <td>{{ b.user }}</td>
+      <td>{{ b.car_number or '—' }}</td>
+      <td>{{ b.lot }}</td>
+      <td>{{ b.spot_id }}</td>
+      <td>{{ b.reserved_at or '—' }}</td>
+      <td>{{ b.entered_at or '—' }}</td>
+      <td>{{ b.exited_at or '—' }}</td>
+      <td>
+        <span class="status-badge status-{{ b.status }}">{{ b.status }}</span>
+      </td>
+      <td>{{ b.total_cost or '—' }}</td>
+      <td>
+        {% if b.status == 'Reserved' %}
+            <form method="post" class="d-inline" action="{{ url_for('booking_action', booking_id=b.id) }}">
+              <input type="hidden" name="action" value="enter">
+              <button class="btn btn-success btn-sm" title="Mark as Entered"><i class="bi bi-check2-circle"></i></button>
+            </form>
+        {% elif b.status == 'Entered' %}
+            <form method="post" class="d-inline" action="{{ url_for('booking_action', booking_id=b.id) }}">
+              <input type="hidden" name="action" value="exit">
+              <button class="btn btn-warning btn-sm" title="Mark as Exited"><i class="bi bi-box-arrow-in-down"></i></button>
+            </form>
+        {% else %}
+          <span class="text-muted">-</span>
+        {% endif %}
+      </td>
+    </tr>
+  {% else %}
+    <tr><td colspan="11" class="text-center">No bookings found.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endblock %}

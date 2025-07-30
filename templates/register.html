@@ -1,30 +1,75 @@
+<!--register.html-->
 {% extends "base.html" %}
-{% block title %}Register{% endblock %}
+{% block title %}Register · ParkingPro{% endblock %}
 {% block content %}
-<div class="container mt-4">
-  <h2>Register</h2>
-  <form method="post" novalidate>
-    <div class="form-group mb-2">
-      <label>Name</label>
-      <input type="text" name="name" required class="form-control" placeholder="Full Name">
+<div class="row justify-content-center">
+  <div class="col-lg-6 col-md-8">
+    <div class="card p-4 shadow-sm">
+      <h3 class="mb-3 text-center text-primary"><i class="bi bi-person-circle"></i> Register</h3>
+      <form method="post" novalidate id="register-form" enctype="multipart/form-data">
+        <div class="row g-2 mb-2">
+          <div class="col"><input type="text" name="name" required class="form-control" placeholder="Full Name" /></div>
+          <div class="col"><input type="email" name="email" required class="form-control" placeholder="Email address" /></div>
+        </div>
+        <div class="mb-2">
+          <input type="password" name="password" required minlength="6" class="form-control" placeholder="Password (min 6 chars)" />
+        </div>
+        <div class="mb-3">
+          <select name="role" class="form-select" id="role-select" required>
+            <option value="" disabled selected>Select role</option>
+            <option value="user">User</option>
+            <option value="admin">Admin</option>
+          </select>
+        </div>
+        <div id="car-section" style="display:none;">
+          <label class="form-label mt-2 mb-1">Car Numbers</label>
+          <div id="car-numbers-container" class="mb-3"></div>
+          <button type="button" class="btn btn-outline-secondary mb-2 w-100" id="add-car-btn">+ Add Another Car</button>
+        </div>
+        <button type="submit" class="btn btn-primary w-100">Register</button>
+      </form>
     </div>
-    <div class="form-group mb-2">
-      <label>Email</label>
-      <input type="email" name="email" required class="form-control" placeholder="email@example.com">
-    </div>
-    <div class="form-group mb-2">
-      <label>Password</label>
-      <input type="password" name="password" required minlength="6" class="form-control" placeholder="Minimum 6 characters">
-    </div>
-    <div class="form-group mb-3">
-      <label>Role</label>
-      <select name="role" class="form-control" required>
-        <option value="" disabled selected>Select role</option>
-        <option value="user">User</option>
-        <option value="admin">Admin</option>
-      </select>
-    </div>
-    <button type="submit" class="btn btn-primary">Register</button>
-  </form>
+  </div>
 </div>
+<script>
+document.addEventListener("DOMContentLoaded", () => {
+  const roleSelect = document.getElementById('role-select');
+  const carSection = document.getElementById('car-section');
+  const container = document.getElementById('car-numbers-container');
+  const addBtn = document.getElementById('add-car-btn');
+
+  // Only show car numbers if user role is 'user'
+  roleSelect.addEventListener('change', function() {
+    if (this.value === 'user') {
+      carSection.style.display = 'block';
+      if (!container.hasChildNodes()) { container.appendChild(makeInput()); updateRemoveBtns(); }
+    } else {
+      carSection.style.display = 'none';
+      container.innerHTML = '';
+    }
+  });
+
+  function makeInput(val='') {
+    const div = document.createElement('div');
+    div.className = 'input-group mb-2';
+    div.innerHTML = `<input type="text" name="car_numbers" class="form-control" value="${val}" placeholder="Car Number" required>
+      <button type="button" class="btn btn-outline-danger btn-remove-car">Remove</button>`;
+    return div;
+  }
+  function updateRemoveBtns() {
+    const btns = container.querySelectorAll('.btn-remove-car');
+    btns.forEach((btn, idx) => btn.style.display = (btns.length === 1) ? 'none' : 'inline-block');
+  }
+  addBtn.onclick = function() {
+    container.appendChild(makeInput());
+    updateRemoveBtns();
+  };
+  container.addEventListener('click', function(e){
+    if(e.target.classList.contains('btn-remove-car')) {
+      e.target.parentElement.remove();
+      updateRemoveBtns();
+    }
+  });
+});
+</script>
 {% endblock %}

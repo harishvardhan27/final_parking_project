@@ -1,30 +1,22 @@
-<!-- templates/create_lot.html -->
+<!--create_lot.html-->
 {% extends 'base.html' %}
+{% block title %}Create Lot · ParkingPro{% endblock %}
 {% block content %}
-<div class="container mt-5">
-    <h2>Create Parking Lot</h2>
+<div class="row justify-content-center"><div class="col-md-8">
+  <div class="card p-4 shadow-sm">
+    <h3 class="mb-3"><i class="bi bi-plus-square"></i> Create New Lot</h3>
     <form method="POST">
-        <div class="form-group">
-            <label for="name">Lot Name</label>
-            <input type="text" class="form-control" name="name" required>
-        </div>
-        <div class="form-group">
-            <label for="address">Lot Address</label>
-            <input type="text" class="form-control" name="address" required>
-        </div>
-        <div class="form-group">
-            <label for="pin">PIN Code</label>
-            <input type="text" class="form-control" name="pin" required>
-        </div>
-        <div class="form-group">
-            <label for="price_per_unit">Price per Unit</label>
-            <input type="number" class="form-control" name="price_per_unit" step="0.01" required>
-        </div>
-        <div class="form-group">
-            <label for="max_spots">Maximum Spots</label>
-            <input type="number" class="form-control" name="max_spots" required>
-        </div>
-        <button type="submit" class="btn btn-primary">Create</button>
+      <div class="row g-2 mb-2">
+        <div class="col"><input type="text" class="form-control" name="name" required placeholder="Lot Name"></div>
+        <div class="col"><input type="text" class="form-control" name="address" required placeholder="Address"></div>
+      </div>
+      <div class="row g-2 mb-2">
+        <div class="col"><input type="text" class="form-control" name="pin" required placeholder="PIN"></div>
+        <div class="col"><input type="number" class="form-control" name="max_spots" required placeholder="Max Spots"></div>
+        <div class="col"><input type="number" class="form-control" name="price_per_unit" required step="0.01" placeholder="₹/hr"></div>
+      </div>
+      <button type="submit" class="btn btn-success mt-2 w-100">Create Lot</button>
     </form>
-</div>
+  </div>
+</div></div>
 {% endblock %}

@@ -1,3 +1,4 @@
+<!--user_dashboard.html-->
 {% extends 'base.html' %}
 {% block title %}User Dashboard{% endblock %}
 {% block content %}
@@ -24,9 +25,8 @@
   {% endif %}
 
   <div class="mb-3">
-    <a href="{{ url_for('user_history') }}" class="btn btn-outline-info">
-      View History
-    </a>
+    <a href="{{ url_for('user_history') }}" class="btn btn-outline-info">View History</a>
+    <a href="{{ url_for('profile') }}" class="btn btn-outline-secondary ms-2">Manage Cars</a>
   </div>
 
   <h4 class="mt-4">Available Parking Lots</h4>
@@ -37,13 +37,24 @@
         <div class="card-body">
           <h5 class="card-title">{{ lot.name }}</h5>
           <p class="card-text">
-            Address: {{ lot.address }}<br>
-            PIN: {{ lot.pin }}<br>
-            Rate: ₹{{ lot.price_per_unit }}/hr<br>
+            Address: {{ lot.address }}<br />
+            PIN: {{ lot.pin }}<br />
+            Rate: ₹{{ lot.price_per_unit }}/hr<br />
             Available Spots: {{ lot.available }}
           </p>
           {% if lot.available > 0 %}
-          <form method="POST" action="{{ url_for('book_spot', lot_id=lot.id) }}">
+          <form method="POST" action="{{ url_for('book_spot') }}">
+            <input type="hidden" name="lot_id" value="{{ lot.id }}" />
+            <div class="mb-2">
+              <label for="car_id_{{ lot.id }}">Select Car</label>
+              <select class="form-select" name="car_id" id="car_id_{{ lot.id }}" required>
+                {% for car in cars %}
+                <option value="{{ car.id }}">{{ car.car_number }}</option>
+                {% else %}
+                <option disabled>No cars registered</option>
+                {% endfor %}
+              </select>
+            </div>
             <button class="btn btn-primary">Book Spot</button>
           </form>
           {% else %}

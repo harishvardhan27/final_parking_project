@@ -1,4 +1,5 @@
-from flask import Flask, render_template, request, redirect, url_for, flash, session, jsonify
+#app.py
+from flask import Flask, render_template, request, redirect, url_for, flash, session, jsonify, g
 from flask_login import LoginManager, login_user, login_required, current_user, logout_user, UserMixin
 import sqlite3
 from datetime import datetime
@@ -14,6 +15,7 @@ login_manager = LoginManager()
 login_manager.login_view = 'login'
 login_manager.init_app(app)
 
+# User Class
 class User(UserMixin):
     def __init__(self, user_row):
         self.id = user_row['id']
@@ -27,17 +29,25 @@ def load_user(user_id):
     cur = con.cursor()
     cur.execute("SELECT * FROM users WHERE id=?", (user_id,))
     user = cur.fetchone()
-    con.close()
-    return User(user) if user else None
+    if user:
+        return User(user)
+    return None
 
 @app.context_processor
 def inject_user():
     return dict(current_user=current_user)
 
 def get_db():
-    conn = sqlite3.connect(DATABASE)
-    conn.row_factory = sqlite3.Row
-    return conn
+    if 'db' not in g:
+        g.db = sqlite3.connect(DATABASE, timeout=10)
+        g.db.row_factory = sqlite3.Row
+    return g.db
+
+@app.teardown_appcontext
+def close_db(error):
+    db = g.pop('db', None)
+    if db is not None:
+        db.close()
 
 # ---------- Auth ----------
 @app.route('/')
@@ -48,7 +58,6 @@ def home():
 def login():
     if current_user.is_authenticated:
         return redirect('/admin/dashboard' if current_user.role == 'admin' else '/user/dashboard')
-
     if request.method == 'POST':
         email = request.form['email']
         password = request.form['password']
@@ -56,7 +65,6 @@ def login():
         cur = con.cursor()
         cur.execute("SELECT * FROM users WHERE email=?", (email,))
         user = cur.fetchone()
-        con.close()
         if user and check_password_hash(user['password'], password):
             login_user(User(user))
             session['user_name'] = user['name']
@@ -73,6 +81,7 @@ def logout():
     flash("Logged out.", "info")
     return redirect('/login')
 
+# Registration route
 @app.route('/register', methods=['GET', 'POST'])
 def register():
     if request.method == 'POST':
@@ -80,45 +89,78 @@ def register():
         email = request.form['email']
         password = generate_password_hash(request.form['password'])
         role = request.form['role']
+        car_numbers = request.form.getlist('car_numbers')
         con = get_db()
         cur = con.cursor()
         cur.execute("SELECT * FROM users WHERE email=?", (email,))
         if cur.fetchone():
             flash("Email already registered.", "warning")
-        else:
-            cur.execute("INSERT INTO users (name, email, password, role) VALUES (?, ?, ?, ?)",
-                        (name, email, password, role))
-            con.commit()
-            flash("Registration successful!", "success")
-        con.close()
+            return redirect('/register')
+        cur.execute("INSERT INTO users (name, email, password, role) VALUES (?, ?, ?, ?)",
+                    (name, email, password, role))
+        user_id = cur.lastrowid
+        for car_no in car_numbers:
+            c = car_no.strip()
+            if c:
+                cur.execute("INSERT INTO cars (user_id, car_number) VALUES (?, ?)", (user_id, c))
+        con.commit()
+        flash("Registration successful! Please log in.", "success")
         return redirect('/login')
     return render_template('register.html')
 
+# User Profile route (cars management)
+@app.route('/profile', methods=['GET', 'POST'])
+@login_required
+def profile():
+    if current_user.role != 'user':
+        flash("Only users have profiles.", "warning")
+        return redirect('/login')
+    con = get_db()
+    cur = con.cursor()
+    if request.method == 'POST':
+        if 'add_car' in request.form:
+            new_car = request.form.get('new_car', '').strip()
+            if new_car:
+                cur.execute("INSERT INTO cars (user_id, car_number) VALUES (?, ?)", (current_user.id, new_car))
+                con.commit()
+                flash("Car added successfully.", "success")
+        elif 'delete_car_id' in request.form:
+            del_car_id = request.form.get('delete_car_id')
+            if del_car_id:
+                cur.execute("DELETE FROM cars WHERE id=? AND user_id=?", (del_car_id, current_user.id))
+                con.commit()
+                flash("Car removed.", "info")
+        return redirect('/profile')
+    cur.execute("SELECT * FROM cars WHERE user_id=?", (current_user.id,))
+    cars = cur.fetchall()
+    return render_template('user_profile.html', cars=cars)
+
 # ---------- Admin ----------
+
 @app.route('/admin/dashboard')
 @login_required
 def admin_dashboard():
     if current_user.role != 'admin':
+        flash("Permission denied.", "danger")
         return redirect('/login')
-
     con = get_db()
     cur = con.cursor()
     search = request.args.get('search', '').strip()
+    query = "SELECT * FROM parking_lots"
+    params = []
     if search:
-        cur.execute("SELECT * FROM parking_lots WHERE name LIKE ? OR pin LIKE ?", (f"%{search}%", f"%{search}%"))
-    else:
-        cur.execute("SELECT * FROM parking_lots")
+        query += " WHERE name LIKE ? OR pin LIKE ?"
+        params = [f'%{search}%', f'%{search}%']
+    cur.execute(query, params)
     lots = cur.fetchall()
     lot_data = []
     for lot in lots:
         cur.execute("SELECT COUNT(*) FROM parking_spots WHERE lot_id=? AND status='O'", (lot['id'],))
         occupied = cur.fetchone()[0]
-        available = lot['max_spots'] - occupied
-        lot_data.append({**dict(lot), 'occupied': occupied, 'available': available})
-    con.close()
+        lot_data.append({**dict(lot), 'occupied': occupied, 'available': lot['max_spots'] - occupied})
     return render_template('admin_dashboard.html', lots=lot_data)
 
-@app.route('/admin/create_lot', methods=['GET', 'POST'])
+@app.route('/admin/create', methods=['GET', 'POST'])
 @login_required
 def create_lot():
     if current_user.role != 'admin':
@@ -129,7 +171,6 @@ def create_lot():
         pin = request.form['pin']
         price = float(request.form['price_per_unit'])
         max_spots = int(request.form['max_spots'])
-
         con = get_db()
         cur = con.cursor()
         cur.execute("INSERT INTO parking_lots (name, address, pin, price_per_unit, max_spots) VALUES (?, ?, ?, ?, ?)",
@@ -138,10 +179,8 @@ def create_lot():
         for _ in range(max_spots):
             cur.execute("INSERT INTO parking_spots (lot_id, status) VALUES (?, 'A')", (lot_id,))
         con.commit()
-        con.close()
         flash("Lot created and spots added.", "success")
         return redirect('/admin/dashboard')
-
     return render_template("create_lot.html")
 
 @app.route('/admin/edit_lot/<int:lot_id>', methods=['GET', 'POST'])
@@ -160,12 +199,10 @@ def edit_lot(lot_id):
         cur.execute("UPDATE parking_lots SET name=?, address=?, pin=?, price_per_unit=?, max_spots=? WHERE id=?",
                     (name, address, pin, price, max_spots, lot_id))
         con.commit()
-        con.close()
         flash("Lot updated successfully.", "success")
         return redirect('/admin/dashboard')
     cur.execute("SELECT * FROM parking_lots WHERE id=?", (lot_id,))
     lot = cur.fetchone()
-    con.close()
     return render_template("edit_lot.html", lot=lot)
 
 @app.route('/admin/delete_lot/<int:lot_id>', methods=['POST'])
@@ -184,134 +221,145 @@ def delete_lot(lot_id):
         cur.execute("DELETE FROM parking_lots WHERE id=?", (lot_id,))
         con.commit()
         flash("Lot and spots deleted.", "info")
-    con.close()
     return redirect('/admin/dashboard')
 
-# New route: Admin view all user bookings (including in_time, out_time, cost)
 @app.route('/admin/view_users')
 @login_required
-def admin_view_users():
+def view_users():
     if current_user.role != 'admin':
         return redirect('/login')
     con = get_db()
     cur = con.cursor()
-    cur.execute("""
-        SELECT r.id, u.name AS user, p.name AS lot, s.id AS spot_id,
-               r.parking_in_time, r.parking_out_time, r.total_cost
-        FROM reservations r
-        JOIN users u ON r.user_id = u.id
-        JOIN parking_spots s ON r.spot_id = s.id
-        JOIN parking_lots p ON s.lot_id = p.id
-        ORDER BY r.parking_in_time DESC
-    """)
-    user_bookings = cur.fetchall()
-    con.close()
-    return render_template("admin_view_users.html", user_bookings=user_bookings)
-
-@app.route('/admin/bookings')
-@login_required
-def view_bookings():
-    if current_user.role != 'admin':
-        return redirect('/login')
-    con = get_db()
-    cur = con.cursor()
-
-    # Optional filtering
     user_filter = request.args.get('user', '').strip()
+    car_filter = request.args.get('car', '').strip()
     status_filter = request.args.get('status', '').strip()
-
-    base_query = """
-        SELECT r.id, u.name AS user, p.name AS lot, s.id AS spot_id,
-               r.parking_in_time, r.parking_out_time, r.total_cost
+    q = """
+        SELECT r.id, u.name AS user, c.car_number, p.name AS lot, s.id as spot_id, r.status,
+               r.reserved_at, r.entered_at, r.exited_at, r.total_cost
         FROM reservations r
         JOIN users u ON r.user_id = u.id
-        JOIN parking_spots s ON r.spot_id = s.id
-        JOIN parking_lots p ON s.lot_id = p.id
-        WHERE 1=1
+        LEFT JOIN cars c ON r.car_id = c.id
+        LEFT JOIN parking_spots s ON r.spot_id = s.id
+        LEFT JOIN parking_lots p ON s.lot_id = p.id
     """
+    clauses = []
     params = []
     if user_filter:
-        base_query += " AND u.name LIKE ?"
-        params.append(f'%{user_filter}%')
-    if status_filter == "Active":
-        base_query += " AND r.parking_out_time IS NULL"
-    elif status_filter == "Released":
-        base_query += " AND r.parking_out_time IS NOT NULL"
+        clauses.append("u.name LIKE ?")
+        params.append(f"%{user_filter}%")
+    if car_filter:
+        clauses.append("c.car_number LIKE ?")
+        params.append(f"%{car_filter}%")
+    if status_filter:
+        clauses.append("r.status = ?")
+        params.append(status_filter)
+    if clauses:
+        q += " WHERE " + " AND ".join(clauses)
+    q += " ORDER BY r.reserved_at DESC"
+    cur.execute(q, tuple(params))
+    reservations = cur.fetchall()
+    return render_template("view_users.html", reservations=reservations)
 
-    base_query += " ORDER BY r.parking_in_time DESC"
-
-    cur.execute(base_query, params)
-    bookings = cur.fetchall()
-    con.close()
-    return render_template("view_bookings.html", bookings=bookings)
-
-@app.route('/admin/lot_stats')
+@app.route('/admin/booking_action/<int:booking_id>', methods=['POST'])
 @login_required
-def lot_stats():
+def booking_action(booking_id):
+    if current_user.role != 'admin':
+        flash("Permission denied.", "danger")
+        return redirect('/login')
+    action = request.form.get('action')
     con = get_db()
     cur = con.cursor()
-    cur.execute("""
-        SELECT p.name AS lot_name, COUNT(*) AS bookings
-        FROM reservations r
-        JOIN parking_spots s ON r.spot_id = s.id
-        JOIN parking_lots p ON s.lot_id = p.id
-        GROUP BY s.lot_id
-    """)
-    data = cur.fetchall()
-    con.close()
-    return jsonify([dict(row) for row in data])
+    if action == 'enter':
+        now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        cur.execute("SELECT spot_id FROM reservations WHERE id = ? AND status = 'Reserved'", (booking_id,))
+        row = cur.fetchone()
+        if not row:
+            flash("Invalid or already entered booking", "warning")
+            return redirect(url_for('view_users'))
+        spot_id = row['spot_id']
+        cur.execute("UPDATE reservations SET status='Entered', entered_at=? WHERE id=?", (now_str, booking_id))
+        cur.execute("UPDATE parking_spots SET status='O' WHERE id=?", (spot_id,))
+        con.commit()
+        flash("Reservation marked as entered.", "success")
+    elif action == 'exit':
+        now = datetime.now()
+        now_str = now.strftime("%Y-%m-%d %H:%M:%S")
+        cur.execute("SELECT entered_at, spot_id FROM reservations WHERE id = ? AND status = 'Entered'", (booking_id,))
+        row = cur.fetchone()
+        if not row:
+            flash("Invalid booking or already exited", "warning")
+            return redirect(url_for('view_users'))
+        entered_at = datetime.strptime(row['entered_at'], "%Y-%m-%d %H:%M:%S")
+        spot_id = row['spot_id']
+        duration = (now - entered_at).total_seconds() / 60
+        cur.execute("SELECT lot_id FROM parking_spots WHERE id = ?", (spot_id,))
+        lot_id = cur.fetchone()['lot_id']
+        cur.execute("SELECT price_per_unit FROM parking_lots WHERE id = ?", (lot_id,))
+        price = cur.fetchone()['price_per_unit']
+        cost = round(price * duration / 60, 2)
+        cur.execute("UPDATE reservations SET status='Exited', exited_at=?, total_cost=? WHERE id=?", (now_str, cost, booking_id))
+        cur.execute("UPDATE parking_spots SET status='A' WHERE id=?", (spot_id,))
+        con.commit()
+        flash(f"Reservation exited and cost calculated: ₹{cost}", "success")
+    # No cancel here for admin as per request
+    return redirect(url_for('view_users'))
 
-# ---------- User ----------
+# User Dashboard and related routes (unchanged)
+
 @app.route('/user/dashboard')
 @login_required
 def user_dashboard():
     if current_user.role != 'user':
         return redirect('/login')
-
     con = get_db()
     cur = con.cursor()
-
     cur.execute("""
-        SELECT r.id, p.name AS lot_name, r.parking_in_time
+        SELECT r.id, p.name AS lot_name, r.reserved_at, r.status
         FROM reservations r
         JOIN parking_spots s ON r.spot_id = s.id
         JOIN parking_lots p ON s.lot_id = p.id
-        WHERE r.user_id=? AND r.parking_out_time IS NULL
-        ORDER BY r.parking_in_time DESC LIMIT 1
+        WHERE r.user_id=? AND r.status='Entered'
+        ORDER BY r.entered_at DESC LIMIT 1
     """, (current_user.id,))
     active_booking = cur.fetchone()
-
     cur.execute("SELECT * FROM parking_lots")
     lots = cur.fetchall()
+    cur.execute("SELECT * FROM cars WHERE user_id=?", (current_user.id,))
+    cars = cur.fetchall()
     lot_list = []
     for lot in lots:
         cur.execute("SELECT COUNT(*) FROM parking_spots WHERE lot_id=? AND status='A'", (lot['id'],))
         available = cur.fetchone()[0]
         lot_list.append({**dict(lot), 'available': available})
-    con.close()
-    return render_template("user_dashboard.html", lots=lot_list, active_booking=active_booking)
+    return render_template("user_dashboard.html", lots=lot_list, active_booking=active_booking, cars=cars)
 
-@app.route('/book/<int:lot_id>', methods=['POST'])
+@app.route('/user/book', methods=['POST'])
 @login_required
-def book_spot(lot_id):
+def book_spot():
     if current_user.role != 'user':
         return redirect('/login')
+    lot_id = request.form.get('lot_id')
+    car_id = request.form.get('car_id')
+    if not lot_id or not car_id:
+        flash("Please select both car and parking lot.", "warning")
+        return redirect(url_for('user_dashboard'))
     con = get_db()
     cur = con.cursor()
     cur.execute("SELECT id FROM parking_spots WHERE lot_id=? AND status='A' LIMIT 1", (lot_id,))
     spot = cur.fetchone()
     if not spot:
-        flash("No available spots!", "warning")
-    else:
-        spot_id = spot['id']
-        now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-        cur.execute("INSERT INTO reservations (user_id, spot_id, parking_in_time) VALUES (?, ?, ?)",
-                    (current_user.id, spot_id, now))
-        cur.execute("UPDATE parking_spots SET status='O' WHERE id=?", (spot_id,))
-        con.commit()
-        flash("Spot booked!", "success")
-    con.close()
-    return redirect('/user/dashboard')
+        flash("No available spot in selected lot.", "warning")
+        return redirect(url_for('user_dashboard'))
+    spot_id = spot['id']
+    now = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+    cur.execute(
+        "INSERT INTO reservations (user_id, car_id, spot_id, status, reserved_at) VALUES (?, ?, ?, 'Reserved', ?)",
+        (current_user.id, car_id, spot_id, now)
+    )
+    cur.execute("UPDATE parking_spots SET status='R' WHERE id=?", (spot_id,))
+    con.commit()
+    flash("Reservation created successfully. Please wait for admin approval.", "success")
+    return redirect(url_for('user_dashboard'))
 
 @app.route('/user/history')
 @login_required
@@ -319,68 +367,46 @@ def user_history():
     if current_user.role != 'user':
         return redirect('/login')
     con = get_db()
-    cur = con.cursor()
+    cur = get_db().cursor()
     cur.execute("""
-        SELECT r.id, p.name AS lot_name, r.parking_in_time AS in_time,
-               r.parking_out_time AS out_time, r.total_cost,
-               CASE WHEN r.parking_out_time IS NULL THEN 'booked' ELSE 'released'
-               END as status
+        SELECT r.id, p.name AS lot_name, c.car_number,
+               r.reserved_at, r.entered_at, r.exited_at, r.status, r.total_cost
         FROM reservations r
-        JOIN parking_spots s ON r.spot_id = s.id
-        JOIN parking_lots p ON s.lot_id = p.id
+        LEFT JOIN parking_spots s ON r.spot_id = s.id
+        LEFT JOIN parking_lots p ON s.lot_id = p.id
+        LEFT JOIN cars c ON r.car_id = c.id
         WHERE r.user_id=?
-        ORDER BY r.parking_in_time DESC
+        ORDER BY r.reserved_at DESC
     """, (current_user.id,))
     history = cur.fetchall()
-    con.close()
-    return render_template('user_history.html', history=history)
+    return render_template("user_history.html", history=history)
 
-@app.route('/release/<int:booking_id>', methods=['POST'])
+# NEW: User cancels their own reservation if status is Reserved (before entry)
+
+@app.route('/user/cancel_booking/<int:booking_id>', methods=['POST'])
 @login_required
-def release_spot(booking_id):
-    if current_user.role != 'user':
-        return redirect('/login')
+def cancel_booking(booking_id):
+    # Only allow user to cancel their own reservation if status is Reserved!
     con = get_db()
     cur = con.cursor()
-    cur.execute("""
-        SELECT r.spot_id, r.parking_in_time, s.lot_id
-        FROM reservations r
-        JOIN parking_spots s ON r.spot_id = s.id
-        WHERE r.id=? AND r.parking_out_time IS NULL
-    """, (booking_id,))
+    cur.execute("SELECT spot_id, status FROM reservations WHERE id=? AND user_id=?", (booking_id, current_user.id))
     res = cur.fetchone()
     if not res:
-        flash("Already released or invalid.", "danger")
-        return redirect("/user/history")
-
+        flash("Invalid reservation or no permission.", "danger")
+        return redirect(url_for('user_history'))
+    if res['status'] != "Reserved":
+        flash("Booking can't be cancelled after entry.", "warning")
+        return redirect(url_for('user_history'))
     spot_id = res['spot_id']
-    lot_id = res['lot_id']
-
-    # Fix datetime parsing to handle fractional seconds
-    try:
-        in_time = datetime.strptime(res['parking_in_time'], "%Y-%m-%d %H:%M:%S")
-    except ValueError:
-        in_time = datetime.strptime(res['parking_in_time'], "%Y-%m-%d %H:%M:%S.%f")
-
-    out_time = datetime.now()
-
-    cur.execute("SELECT price_per_unit FROM parking_lots WHERE id=?", (lot_id,))
-    rate = cur.fetchone()['price_per_unit']
-    duration = (out_time - in_time).total_seconds() / 60
-    total_cost = round((duration / 60) * rate, 2)
-
-    cur.execute("UPDATE reservations SET parking_out_time=?, total_cost=? WHERE id=?",
-                (out_time.strftime("%Y-%m-%d %H:%M:%S"), total_cost, booking_id))
+    cur.execute("UPDATE reservations SET status='Cancelled' WHERE id=?", (booking_id,))
     cur.execute("UPDATE parking_spots SET status='A' WHERE id=?", (spot_id,))
     con.commit()
-    con.close()
-    flash(f"Spot released. Duration: {int(duration)} min | Cost: ₹{total_cost}", "info")
-    return redirect("/user/history")
+    flash("Booking cancelled successfully.", "success")
+    return redirect(url_for('user_history'))
 
-# ---------- Run ----------
 if __name__ == '__main__':
-    if len(sys.argv) > 1 and sys.argv[1] == 'initdb':
-        from int_db import init_db
+    if len(sys.argv) > 1 and sys.argv[1] == 'init_db':
+        from init_db import init_db
         init_db()
     else:
         app.run(debug=True)
