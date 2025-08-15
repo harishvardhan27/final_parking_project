@@ -33,6 +33,31 @@ def load_user(user_id):
         return User(user)
     return None
 
+def create_admin():
+    con = get_db()
+    cur = con.cursor()
+    hashed_pw = generate_password_hash('first')
+    
+    # Create harish admin
+    cur.execute("SELECT * FROM users WHERE email=?", ('harish@admin.com',))
+    if not cur.fetchone():
+        cur.execute("INSERT INTO users (name, email, password, role) VALUES (?, ?, ?, ?)",
+                   ('Harish', 'harish@admin.com', hashed_pw, 'admin'))
+    
+    # Create janani admin
+    cur.execute("SELECT * FROM users WHERE email=?", ('janani@admin.com',))
+    if not cur.fetchone():
+        cur.execute("INSERT INTO users (name, email, password, role) VALUES (?, ?, ?, ?)",
+                   ('Janani', 'janani@admin.com', hashed_pw, 'admin'))
+    
+    con.commit()
+
+@app.before_request
+def initialize():
+    if not hasattr(g, 'admin_created'):
+        create_admin()
+        g.admin_created = True
+
 @app.context_processor
 def inject_user():
     return dict(current_user=current_user)
@@ -81,14 +106,14 @@ def logout():
     flash("Logged out.", "info")
     return redirect('/login')
 
-# Registration route
+# Registration route (users only)
 @app.route('/register', methods=['GET', 'POST'])
 def register():
     if request.method == 'POST':
         name = request.form['name']
         email = request.form['email']
         password = generate_password_hash(request.form['password'])
-        role = request.form['role']
+        role = 'user'  # Force role to user only
         car_numbers = request.form.getlist('car_numbers')
         con = get_db()
         cur = con.cursor()
@@ -291,12 +316,14 @@ def booking_action(booking_id):
             return redirect(url_for('view_users'))
         entered_at = datetime.strptime(row['entered_at'], "%Y-%m-%d %H:%M:%S")
         spot_id = row['spot_id']
-        duration = (now - entered_at).total_seconds() / 60
+        duration_minutes = (now - entered_at).total_seconds() / 60
         cur.execute("SELECT lot_id FROM parking_spots WHERE id = ?", (spot_id,))
         lot_id = cur.fetchone()['lot_id']
         cur.execute("SELECT price_per_unit FROM parking_lots WHERE id = ?", (lot_id,))
         price = cur.fetchone()['price_per_unit']
-        cost = round(price * duration / 60, 2)
+        # Minimum 1 hour charge
+        hours = max(1, duration_minutes / 60)
+        cost = round(price * hours, 2)
         cur.execute("UPDATE reservations SET status='Exited', exited_at=?, total_cost=? WHERE id=?", (now_str, cost, booking_id))
         cur.execute("UPDATE parking_spots SET status='A' WHERE id=?", (spot_id,))
         con.commit()

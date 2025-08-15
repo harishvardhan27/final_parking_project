@@ -14,14 +14,7 @@
         <div class="mb-2">
           <input type="password" name="password" required minlength="6" class="form-control" placeholder="Password (min 6 chars)" />
         </div>
-        <div class="mb-3">
-          <select name="role" class="form-select" id="role-select" required>
-            <option value="" disabled selected>Select role</option>
-            <option value="user">User</option>
-            <option value="admin">Admin</option>
-          </select>
-        </div>
-        <div id="car-section" style="display:none;">
+        <div id="car-section">
           <label class="form-label mt-2 mb-1">Car Numbers</label>
           <div id="car-numbers-container" class="mb-3"></div>
           <button type="button" class="btn btn-outline-secondary mb-2 w-100" id="add-car-btn">+ Add Another Car</button>
@@ -33,21 +26,12 @@
 </div>
 <script>
 document.addEventListener("DOMContentLoaded", () => {
-  const roleSelect = document.getElementById('role-select');
-  const carSection = document.getElementById('car-section');
   const container = document.getElementById('car-numbers-container');
   const addBtn = document.getElementById('add-car-btn');
 
-  // Only show car numbers if user role is 'user'
-  roleSelect.addEventListener('change', function() {
-    if (this.value === 'user') {
-      carSection.style.display = 'block';
-      if (!container.hasChildNodes()) { container.appendChild(makeInput()); updateRemoveBtns(); }
-    } else {
-      carSection.style.display = 'none';
-      container.innerHTML = '';
-    }
-  });
+  // Add first car input on load
+  container.appendChild(makeInput());
+  updateRemoveBtns();
 
   function makeInput(val='') {
     const div = document.createElement('div');
